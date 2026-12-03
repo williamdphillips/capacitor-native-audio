@@ -1,4 +1,5 @@
 import AVFAudio
+import AVKit
 import Capacitor
 import Foundation
 import AVFoundation
@@ -192,10 +193,10 @@ public class AudioPlayerPlugin: CAPPlugin {
 
         call.resolve([
             "audioId": currentAudioSource.audioId,
-            "title": currentAudioSource.title,
-            "artist": currentAudioSource.artist,
-            "albumTitle": currentAudioSource.albumTitle,
-            "artworkSource": currentAudioSource.artworkSource,
+            "title": currentAudioSource.title as Any,
+            "artist": currentAudioSource.artist as Any,
+            "albumTitle": currentAudioSource.albumTitle as Any,
+            "artworkSource": currentAudioSource.artworkSource as Any,
             "duration": audioManager.getCurrentDuration(),
             "currentTime": audioManager.getCurrentTime(),
             "isPlaying": audioManager.isPlaying()
@@ -210,23 +211,17 @@ public class AudioPlayerPlugin: CAPPlugin {
     @objc func showAirPlayMenu(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             // Create a temporary MPVolumeView
-            let volumeView = MPVolumeView(frame: .zero)
-            volumeView.showsVolumeSlider = false
-            volumeView.showsRouteButton = true
+            let routePicker = AVRoutePickerView(frame: .zero)
+            self.bridge?.viewController?.view.addSubview(routePicker)
 
-            // Add the volumeView to the current view hierarchy
-            self.bridge?.viewController?.view.addSubview(volumeView)
-
-            // Simulate a tap on the AirPlay button
-            if let routeButton = volumeView.subviews.first(where: { $0 is UIButton }) as? UIButton {
+            if let routeButton = routePicker.subviews.first(where: { $0 is UIButton }) as? UIButton {
                 routeButton.sendActions(for: .touchUpInside)
                 call.resolve(["success": true])
             } else {
                 call.reject("AirPlay menu could not be displayed")
             }
 
-            // Remove the volumeView after the menu is displayed
-            volumeView.removeFromSuperview()
+            routePicker.removeFromSuperview()
         }
     }
 
@@ -257,8 +252,6 @@ public class AudioPlayerPlugin: CAPPlugin {
     // MARK: - Configure Remote Commands
 
     private func configuredCallbacks() {
-        let commandCenter = MPRemoteCommandCenter.shared()
-
         // Hook into AudioManager's callbacks
         audioManager.onPlayNext = {
             print("Native onPlayNext should be triggered")

@@ -118,7 +118,7 @@ public class AudioManager {
     func play(_ source: AudioSource? = nil) throws {
         // Check if the provided source is nil, and if so, attempt to resume the current item
         if source == nil {
-            guard let currentItem = audioPlayer.currentItem else {
+            guard audioPlayer.currentItem != nil else {
                 throw AudioPlayerError.runtimeError("No current item to resume playback")
             }
 
@@ -494,7 +494,7 @@ public class AudioManager {
         // Fetch and set artwork if available
         if let artworkSource = audioSource.artworkSource, !artworkSource.isEmpty {
             fetchArtwork(from: artworkSource) { [weak self] artwork in
-                guard let self = self else { return }
+                guard self != nil else { return }
                 var finalNowPlayingInfo = nowPlayingInfo
                 if let artwork = artwork {
                     finalNowPlayingInfo[MPMediaItemPropertyArtwork] = artwork
@@ -652,7 +652,7 @@ public class AudioManager {
     }
 
     private func updateCurrentMetadata() {
-        guard let currentSource = self.getCurrentAudioSource() else {
+        guard self.getCurrentAudioSource() != nil else {
             print("No current audio source available")
             return
         }
@@ -665,7 +665,7 @@ public class AudioManager {
         do {
             let audioSession = AVAudioSession.sharedInstance()
             try audioSession.setCategory(
-                .playback, mode: .default, options: [.allowBluetooth, .allowAirPlay])
+                .playback, mode: .default, options: [.allowBluetoothHFP, .allowAirPlay])
             try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
             print("Audio session configured for background playback")
         } catch {
@@ -762,8 +762,6 @@ public class AudioManager {
             print("No valid route change reason found")
             return
         }
-
-        let audioSession = AVAudioSession.sharedInstance()
 
         switch reason {
         case .newDeviceAvailable:
