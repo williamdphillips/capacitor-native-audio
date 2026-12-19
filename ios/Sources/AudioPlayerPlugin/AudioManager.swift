@@ -114,6 +114,7 @@ public class AudioManager {
     // MARK: - Playback Controls
 
     private var playerItemStatusObserver: NSKeyValueObservation?
+    private var nowPlayingArtworkToken = UUID()
 
     func play(_ source: AudioSource? = nil) throws {
         // Check if the provided source is nil, and if so, attempt to resume the current item
@@ -190,8 +191,16 @@ public class AudioManager {
                 }
             }
 
+            if let index = audioSources.firstIndex(where: { $0.audioId == matchingSource.audioId })
+            {
+                currentIndex = index
+            } else {
+                throw AudioPlayerError.runtimeError("Audio source not found in the playlist")
+            }
+
             let playerItem = AVPlayerItem(url: url)
             audioPlayer.replaceCurrentItem(with: playerItem)
+            updateNowPlayingInfo()
 
             // Observe the status of the player item
             playerItemStatusObserver = playerItem.observe(\.status, options: [.new, .initial]) {
@@ -224,13 +233,6 @@ public class AudioManager {
                     // Note: Don't automatically skip to next track here
                     // Let the TypeScript layer handle errors and decide when to skip
                 }
-            }
-
-            if let index = audioSources.firstIndex(where: { $0.audioId == matchingSource.audioId })
-            {
-                currentIndex = index
-            } else {
-                throw AudioPlayerError.runtimeError("Audio source not found in the playlist")
             }
 
             audioPlayer.play()
@@ -468,47 +470,75 @@ public class AudioManager {
 
     // MARK: - Metadata Updates
 
-    private func updateNowPlayingInfo() {
-        let nowPlayingInfoCenter = MPNowPlayingInfoCenter.default()
-        var nowPlayingInfo: [String: Any] = [:]
+    private func currentPlaybackDuration() -> Double {
+        guard let currentItem = audioPlayer.currentItem, currentItem.status == .readyToPlay else {
+            return 0.0
+        }
+        let duration = currentItem.asset.duration
+        return duration.isNumeric ? CMTimeGetSeconds(duration) : 0.0
+    }
 
+    private func currentPlaybackTime() -> Double {
+        guard let currentItem = audioPlayer.currentItem, currentItem.status == .readyToPlay else {
+            return 0.0
+        }
+        let currentTime = audioPlayer.currentTime()
+        return currentTime.isNumeric ? CMTimeGetSeconds(currentTime) : 0.0
+    }
+
+    private func publishNowPlayingInfo(_ info: [String: Any], token: UUID) {
+        let apply = { [weak self] in
+            guard let self, self.nowPlayingArtworkToken == token else { return }
+            var published = info
+            if published[MPMediaItemPropertyArtwork] == nil,
+               let existing = MPNowPlayingInfoCenter.default().nowPlayingInfo,
+               existing[MPMediaItemPropertyTitle] as? String == info[MPMediaItemPropertyTitle] as? String,
+               let artwork = existing[MPMediaItemPropertyArtwork]
+            {
+                published[MPMediaItemPropertyArtwork] = artwork
+            }
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = published
+            print("Now playing info updated: \(published)")
+        }
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
+        }
+    }
+
+    private func updateNowPlayingInfo() {
         guard let audioSource = self.getCurrentAudioSource() else {
             print("No audio source available. Skipping Now Playing Info update.")
             return
         }
 
-        // Set metadata fields
+        var nowPlayingInfo: [String: Any] = [:]
         nowPlayingInfo[MPMediaItemPropertyTitle] = audioSource.title
         nowPlayingInfo[MPMediaItemPropertyArtist] = audioSource.artist
-        
-        // Only set albumTitle if it exists and is not empty
+
         if let albumTitle = audioSource.albumTitle, !albumTitle.isEmpty {
             nowPlayingInfo[MPMediaItemPropertyAlbumTitle] = albumTitle
         }
 
-        // Set playback duration and elapsed time
-        nowPlayingInfo[MPMediaItemPropertyPlaybackDuration] = self.getCurrentDuration()
-        nowPlayingInfo[MPNowPlayingInfoPropertyElapsedPlaybackTime] = self.getCurrentTime()
+        nowPlayingInfo[MPMediaItemPropertyPlaybackDuration] = self.currentPlaybackDuration()
+        nowPlayingInfo[MPNowPlayingInfoPropertyElapsedPlaybackTime] = self.currentPlaybackTime()
         nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = 1
 
-        // Fetch and set artwork if available
+        let token = UUID()
+        nowPlayingArtworkToken = token
+        publishNowPlayingInfo(nowPlayingInfo, token: token)
+
         if let artworkSource = audioSource.artworkSource, !artworkSource.isEmpty {
             fetchArtwork(from: artworkSource) { [weak self] artwork in
-                guard self != nil else { return }
+                guard let self, self.nowPlayingArtworkToken == token else { return }
                 var finalNowPlayingInfo = nowPlayingInfo
+                finalNowPlayingInfo[MPMediaItemPropertyPlaybackDuration] = self.currentPlaybackDuration()
+                finalNowPlayingInfo[MPNowPlayingInfoPropertyElapsedPlaybackTime] = self.currentPlaybackTime()
                 if let artwork = artwork {
                     finalNowPlayingInfo[MPMediaItemPropertyArtwork] = artwork
                 }
-                DispatchQueue.main.async {
-                    nowPlayingInfoCenter.nowPlayingInfo = finalNowPlayingInfo
-                    print("Now playing info updated: \(finalNowPlayingInfo)")
-                }
-            }
-        } else {
-            // No artwork, set now playing info immediately
-            DispatchQueue.main.async {
-                nowPlayingInfoCenter.nowPlayingInfo = nowPlayingInfo
-                print("Now playing info updated: \(nowPlayingInfo)")
+                self.publishNowPlayingInfo(finalNowPlayingInfo, token: token)
             }
         }
     }
