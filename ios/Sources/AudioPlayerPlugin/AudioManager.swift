@@ -3,6 +3,8 @@ import Foundation
 import MediaPlayer
 
 public class AudioManager {
+    public static let shared = AudioManager()
+
     private var audioSources: [AudioSource] = []
     private var currentIndex: Int = 0
     private let audioPlayer = AVPlayer()
@@ -19,8 +21,9 @@ public class AudioManager {
     var onSeek: ((Double) -> Void)?
     var onAirPlayActiveChange: ((Bool) -> Void)?
     var onPlaybackError: ((String, String) -> Void)?  // audioId, error message
+    public var onNativeTrackChange: ((AudioSource, Bool) -> Void)?
 
-    init() {
+    public init() {
         configureAudioSession()
         configureRemoteCommands()
         observeNotifications()
@@ -28,7 +31,7 @@ public class AudioManager {
 
     // MARK: - Audio Source Management
 
-    func addAudioSource(_ source: AudioSource) throws {
+    public func addAudioSource(_ source: AudioSource) throws {
         if audioSources.contains(where: { $0.audioId == source.audioId }) {
             print("Skipping add: audio source \(source.audioId) already exists")
             return
@@ -37,13 +40,13 @@ public class AudioManager {
         audioSources.append(source)
     }
 
-    func addAudioSources(_ sources: [AudioSource]) throws {
+    public func addAudioSources(_ sources: [AudioSource]) throws {
         for source in sources {
             try addAudioSource(source)
         }
     }
 
-    func setAudioSources(_ sources: [AudioSource]) throws {
+    public func setAudioSources(_ sources: [AudioSource]) throws {
         // Stop current playback and clear existing sources
         audioSources.removeAll()
 
@@ -64,7 +67,7 @@ public class AudioManager {
         }
     }
 
-    func getCurrentAudioSource() -> AudioSource? {
+    public func getCurrentAudioSource() -> AudioSource? {
         guard currentIndex >= 0 && currentIndex < audioSources.count else { return nil }
         return audioSources[currentIndex]
     }
@@ -116,7 +119,8 @@ public class AudioManager {
     private var playerItemStatusObserver: NSKeyValueObservation?
     private var nowPlayingArtworkToken = UUID()
 
-    func play(_ source: AudioSource? = nil) throws {
+    public func play(_ source: AudioSource? = nil) throws {
+        configureAudioSession()
         // Check if the provided source is nil, and if so, attempt to resume the current item
         if source == nil {
             guard audioPlayer.currentItem != nil else {
@@ -132,6 +136,7 @@ public class AudioManager {
                 updateNowPlayingInfo()
                 onPlaybackStatusChange?(true)
                 if let currentSource = getCurrentAudioSource() {
+                    onNativeTrackChange?(currentSource, true)
                     AudioManager.eventEmitter.emit(
                         event: "playbackStatusChange",
                         data: ["audioId": currentSource.audioId, "isPlaying": true])
@@ -157,6 +162,7 @@ public class AudioManager {
                 audioPlayer.play()
                 updateNowPlayingInfo()
                 onPlaybackStatusChange?(true)
+                onNativeTrackChange?(source, true)
                 AudioManager.eventEmitter.emit(
                     event: "playbackStatusChange",
                     data: ["audioId": source.audioId, "isPlaying": true])
@@ -237,6 +243,7 @@ public class AudioManager {
 
             audioPlayer.play()
             onPlaybackStatusChange?(true)
+            onNativeTrackChange?(matchingSource, true)
             AudioManager.eventEmitter.emit(
                 event: "playbackStatusChange",
                 data: ["audioId": matchingSource.audioId, "isPlaying": true])
@@ -257,10 +264,11 @@ public class AudioManager {
         }
     }
 
-    func pause() {
+    public func pause() {
         audioPlayer.pause()
         onPlaybackStatusChange?(false)
         if let currentSource = getCurrentAudioSource() {
+            onNativeTrackChange?(currentSource, false)
             AudioManager.eventEmitter.emit(
                 event: "playbackStatusChange",
                 data: ["audioId": currentSource.audioId, "isPlaying": false])
@@ -274,14 +282,31 @@ public class AudioManager {
         print("Playback stopped and player reset")
     }
 
-    func playNext() throws {
+    public func playNext() throws {
+        try playAdjacentSource(offset: 1)
         onPlayNext?()
-        print("onPlayNext callback triggered")
     }
 
-    func playPrevious() throws {
+    public func playPrevious() throws {
+        try playAdjacentSource(offset: -1)
         onPlayPrevious?()
-        print("onPlayPrevious callback triggered")
+    }
+
+    public func playNextNative() throws {
+        try playAdjacentSource(offset: 1)
+    }
+
+    public func playPreviousNative() throws {
+        try playAdjacentSource(offset: -1)
+    }
+
+    private func playAdjacentSource(offset: Int) throws {
+        let nextIndex = currentIndex + offset
+        guard nextIndex >= 0 && nextIndex < audioSources.count else {
+            throw AudioPlayerError.runtimeError("No adjacent audio source")
+        }
+        currentIndex = nextIndex
+        try play(audioSources[nextIndex])
     }
 
     func seek(to seconds: Double) throws {
@@ -360,7 +385,7 @@ public class AudioManager {
         print("Playback rate set to \(rate)")
     }
 
-    func isPlaying() -> Bool {
+    public func isPlaying() -> Bool {
         return audioPlayer.rate != 0 && audioPlayer.error == nil
     }
 
@@ -768,7 +793,11 @@ public class AudioManager {
     }
 
     @objc private func handlePlaybackEnd(notification: Notification) {
-        onAudioEnd?()
+        if onAudioEnd != nil {
+            onAudioEnd?()
+            return
+        }
+        try? playAdjacentSource(offset: 1)
     }
 
     @objc private func handleSeekEvent(notification: Notification) {

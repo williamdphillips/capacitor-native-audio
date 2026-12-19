@@ -1,12 +1,12 @@
-class AudioSource: NSObject, Codable {
-    var audioId: String
-    var source: String
-    var title: String
-    var artist: String
-    var albumTitle: String?
-    var artworkSource: String?
+public class AudioSource: NSObject, Codable {
+    public var audioId: String
+    public var source: String
+    public var title: String
+    public var artist: String
+    public var albumTitle: String?
+    public var artworkSource: String?
 
-    init(audioId: String, source: String, title: String, artist: String, albumTitle: String, artworkSource: String) {
+    public init(audioId: String, source: String, title: String, artist: String, albumTitle: String, artworkSource: String) {
         self.audioId = audioId
         self.source = source
         self.title = title

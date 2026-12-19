@@ -7,7 +7,7 @@ import MediaPlayer
 
 @objc(AudioPlayerPlugin)
 public class AudioPlayerPlugin: CAPPlugin {
-    let audioManager = AudioManager()
+    let audioManager = AudioManager.shared
     let audioSession = AVAudioSession.sharedInstance()
     var onGainsFocusCallbackIds: [String: String] = [:]
     var onLosesFocusCallbackIds: [String: String] = [:]
